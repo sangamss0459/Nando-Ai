@@ -1,0 +1,6 @@
+{
+  "name": "NANDO AI",
+  "description": "NANDO AI — Next-generation JARVIS-style Multi-Brain Personal AI Assistant with strict user-control approval gates.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

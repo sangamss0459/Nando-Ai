@@ -1,0 +1,14 @@
+<resources>
+    <string name="app_name">NANDO AI</string>
+    <string name="cd_nando_avatar">NANDO AI female assistant portrait</string>
+    <string name="cd_holo_globe">Holographic Earth telemetry globe</string>
+    <string name="cd_nando_core">NANDO AI circular holographic core</string>
+    <string name="cd_settings_button">Open Settings and Control Center</string>
+    <string name="cd_brain_button">Open AI Brain Control Center</string>
+    <string name="cd_back_button">Navigate back</string>
+    <string name="cd_mic_button">Microphone control</string>
+    <string name="cd_stop_button">Stop voice output</string>
+    <string name="approval_prompt_question">May I proceed?</string>
+    <string name="approval_approve">Approve &amp; Proceed</string>
+    <string name="approval_deny">Deny / Cancel</string>
+</resources>
