@@ -1,24 +1,25 @@
 package com.example.nando.aiengine
 
+import android.util.Base64
 import android.util.Log
+import com.example.BuildConfig
 import com.example.nando.settings.AssistantLanguage
 import com.example.nando.settings.AssistantPersonality
-import com.google.firebase.Firebase
-import com.google.firebase.ai.Chat
-import com.google.firebase.ai.GenerativeModel
-import com.google.firebase.ai.ai
-import com.google.firebase.ai.type.Content
-import com.google.firebase.ai.type.content
-import com.google.firebase.ai.type.generationConfig
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
-import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.flow.flowOn
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
 
 private const val TAG = "GeminiVoiceBrain"
-private const val PRIMARY_MODEL = "gemini-3.5-flash-lite"
-private const val FALLBACK_MODEL = "gemini-3.8-flash"
+private val MODELS_TO_TRY = listOf(
+    "gemini-3.5-flash-lite",
+    "gemini-3.8-flash",
+    "gemini-2.5-flash"
+)
 
 data class VoiceTurnMessage(
     val id: String,
@@ -27,21 +28,19 @@ data class VoiceTurnMessage(
     val timestampMillis: Long = System.currentTimeMillis()
 )
 
+/**
+ * Direct Gemini API (API key) - Firebase / App Check ki zaroorat nahi.
+ */
 class GeminiVoiceBrain {
 
-    private var activeModelName: String = PRIMARY_MODEL
-    private var activeLanguage: AssistantLanguage = AssistantLanguage.HINGLISH
-    private var activePersonality: AssistantPersonality = AssistantPersonality.CALM_PROFESSIONAL
-    private var activeHindiDevanagari: Boolean = false
-    private var generativeModel: GenerativeModel? = null
-    private var chatSession: Chat? = null
-    private val historyBuffer = mutableListOf<Content>()
+    // role ("user"/"model") to text
+    private val history = mutableListOf<Pair<String, String>>()
 
-    private fun buildSystemInstruction(
+    private fun buildSystemPrompt(
         language: AssistantLanguage,
         personality: AssistantPersonality,
         allowDevanagari: Boolean
-    ): Content {
+    ): String {
         val langInstruction = when (language) {
             AssistantLanguage.ENGLISH ->
                 "Reply in clear, natural conversational English."
@@ -61,7 +60,7 @@ class GeminiVoiceBrain {
             AssistantPersonality.CONCISE_TACTICAL ->
                 "Tone: concise, crisp, and direct like an advanced JARVIS HUD assistant."
         }
-        val prompt = """
+        return """
             You are NANDO (Nando AI), an intelligent, friendly female personal AI assistant inspired by JARVIS.
             $langInstruction
             $styleInstruction
@@ -69,46 +68,10 @@ class GeminiVoiceBrain {
             Do not use markdown symbols like **, ###, bullet points, or emojis so Text-to-Speech speaks immediately and naturally.
             CRITICAL SAFETY RULE: You never execute device, file, network, or message actions on your own. If the user asks you to perform a device or external action, explain what you would do and ask "May I proceed?".
         """.trimIndent()
-
-        return content { text(prompt) }
-    }
-
-    private fun getOrCreateModel(
-        modelName: String,
-        language: AssistantLanguage,
-        personality: AssistantPersonality,
-        allowDevanagari: Boolean
-    ): Pair<GenerativeModel, Chat> {
-        if (generativeModel == null ||
-            chatSession == null ||
-            activeModelName != modelName ||
-            activeLanguage != language ||
-            activePersonality != personality ||
-            activeHindiDevanagari != allowDevanagari
-        ) {
-            activeModelName = modelName
-            activeLanguage = language
-            activePersonality = personality
-            activeHindiDevanagari = allowDevanagari
-            val fastConfig = generationConfig {
-                temperature = 0.7f
-                maxOutputTokens = 320
-            }
-            val model = Firebase.ai.generativeModel(
-                modelName = modelName,
-                generationConfig = fastConfig,
-                systemInstruction = buildSystemInstruction(language, personality, allowDevanagari)
-            )
-            generativeModel = model
-            chatSession = model.startChat(history = historyBuffer.toList())
-        }
-        return checkNotNull(generativeModel) to checkNotNull(chatSession)
     }
 
     fun resetConversation() {
-        historyBuffer.clear()
-        chatSession = null
-        generativeModel = null
+        history.clear()
     }
 
     fun streamReply(
@@ -116,94 +79,133 @@ class GeminiVoiceBrain {
         language: AssistantLanguage,
         personality: AssistantPersonality,
         allowDevanagari: Boolean
-    ): Flow<String> = streamContent(
-        userContent = content("user") { text(userText) },
-        historyUserLabel = userText,
-        language = language,
-        personality = personality,
-        allowDevanagari = allowDevanagari
-    )
+    ): Flow<String> {
+        val parts = JSONArray().put(JSONObject().put("text", userText))
+        return generate(parts, userText, language, personality, allowDevanagari)
+    }
 
     fun streamReplyFromAudio(
         wavBytes: ByteArray,
         language: AssistantLanguage,
         personality: AssistantPersonality,
         allowDevanagari: Boolean
-    ): Flow<String> = streamContent(
-        userContent = content("user") {
-            inlineData(wavBytes, "audio/wav")
-            text("Listen carefully to what the user just said in this audio and reply naturally as Nando.")
-        },
-        historyUserLabel = "[Spoken voice message]",
-        language = language,
-        personality = personality,
-        allowDevanagari = allowDevanagari
-    )
+    ): Flow<String> {
+        val parts = JSONArray()
+            .put(
+                JSONObject().put(
+                    "inline_data",
+                    JSONObject()
+                        .put("mime_type", "audio/wav")
+                        .put("data", Base64.encodeToString(wavBytes, Base64.NO_WRAP))
+                )
+            )
+            .put(
+                JSONObject().put(
+                    "text",
+                    "Listen carefully to what the user just said in this audio and reply naturally as Nando."
+                )
+            )
+        return generate(parts, "[Spoken voice message]", language, personality, allowDevanagari)
+    }
 
-    private fun streamContent(
-        userContent: Content,
-        historyUserLabel: String,
+    private fun generate(
+        userParts: JSONArray,
+        historyLabel: String,
         language: AssistantLanguage,
         personality: AssistantPersonality,
         allowDevanagari: Boolean
     ): Flow<String> = flow {
-        val modelsToTry = listOf(PRIMARY_MODEL, FALLBACK_MODEL)
-        var lastError: Exception? = null
-        var emittedAnything = false
-        val fullReply = StringBuilder()
-
-        for (modelName in modelsToTry) {
-            try {
-                val (model, chat) = getOrCreateModel(
-                    modelName = modelName,
-                    language = language,
-                    personality = personality,
-                    allowDevanagari = allowDevanagari
-                )
-
-                withTimeout(60_000L) {
-                    chat.sendMessageStream(userContent).collect { chunk ->
-                        val piece = chunk.text.orEmpty()
-                        if (piece.isNotEmpty()) {
-                            emittedAnything = true
-                            fullReply.append(piece)
-                            emit(piece)
-                        }
-                    }
-
-                    // Fallback to unary generateContent if stream closed with no text
-                    if (!emittedAnything) {
-                        Log.w(TAG, "Stream returned empty for $modelName, trying unary generateContent")
-                        val unary = model.generateContent(userContent)
-                        val text = unary.text.orEmpty()
-                        if (text.isNotBlank()) {
-                            emittedAnything = true
-                            fullReply.append(text)
-                            emit(text)
-                        }
-                    }
-                }
-
-                if (emittedAnything) {
-                    val finalString = fullReply.toString().trim()
-                    historyBuffer.add(content("user") { text(historyUserLabel) })
-                    historyBuffer.add(content("model") { text(finalString) })
-                    return@flow
-                }
-            } catch (e: TimeoutCancellationException) {
-                Log.e(TAG, "Gemini timed out on $modelName", e)
-                throw e
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Log.e(TAG, "Gemini failed on $modelName: ${e.message}", e)
-                lastError = e
-                // Reset cached model before trying fallback model
-                chatSession = null
-                generativeModel = null
-            }
+        val apiKey = BuildConfig.GEMINI_API_KEY
+        if (apiKey.isBlank() || apiKey == "DEFAULT_API_KEY") {
+            throw IllegalStateException(
+                "Gemini API key set nahi hai. GitHub secret GEMINI_API_KEY add karke dobara build karo."
+            )
         }
 
+        val systemPrompt = buildSystemPrompt(language, personality, allowDevanagari)
+
+        val contents = JSONArray()
+        for ((role, text) in history) {
+            contents.put(
+                JSONObject()
+                    .put("role", role)
+                    .put("parts", JSONArray().put(JSONObject().put("text", text)))
+            )
+        }
+        contents.put(JSONObject().put("role", "user").put("parts", userParts))
+
+        var lastError: Exception? = null
+        for (model in MODELS_TO_TRY) {
+            try {
+                val reply = callGemini(model, apiKey, systemPrompt, contents)
+                if (reply.isNotBlank()) {
+                    history.add("user" to historyLabel)
+                    history.add("model" to reply)
+                    emit(reply)
+                    return@flow
+                }
+                lastError = IllegalStateException("Gemini ne khaali jawab diya ($model).")
+            } catch (e: Exception) {
+                Log.e(TAG, "Gemini failed on $model: ${e.message}", e)
+                lastError = e
+            }
+        }
         throw lastError ?: IllegalStateException("Gemini returned an empty response.")
+    }.flowOn(Dispatchers.IO)
+
+    private fun callGemini(
+        model: String,
+        apiKey: String,
+        systemPrompt: String,
+        contents: JSONArray
+    ): String {
+        val body = JSONObject()
+            .put(
+                "system_instruction",
+                JSONObject().put("parts", JSONArray().put(JSONObject().put("text", systemPrompt)))
+            )
+            .put("contents", contents)
+            .put(
+                "generationConfig",
+                JSONObject().put("temperature", 0.7).put("maxOutputTokens", 1024)
+            )
+
+        val url = URL("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent")
+        val conn = url.openConnection() as HttpURLConnection
+        try {
+            conn.requestMethod = "POST"
+            conn.connectTimeout = 15_000
+            conn.readTimeout = 60_000
+            conn.doOutput = true
+            conn.setRequestProperty("Content-Type", "application/json")
+            conn.setRequestProperty("x-goog-api-key", apiKey)
+            conn.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+
+            val code = conn.responseCode
+            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+            val raw = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+
+            if (code !in 200..299) {
+                val msg = try {
+                    JSONObject(raw).getJSONObject("error").getString("message")
+                } catch (e: Exception) {
+                    raw.take(200)
+                }
+                throw IllegalStateException("Gemini error $code ($model): $msg")
+            }
+
+            val candidates = JSONObject(raw).optJSONArray("candidates") ?: return ""
+            if (candidates.length() == 0) return ""
+            val partsArr = candidates.getJSONObject(0)
+                .optJSONObject("content")
+                ?.optJSONArray("parts") ?: return ""
+            val sb = StringBuilder()
+            for (i in 0 until partsArr.length()) {
+                sb.append(partsArr.getJSONObject(i).optString("text", ""))
+            }
+            return sb.toString().trim()
+        } finally {
+            conn.disconnect()
+        }
     }
 }
