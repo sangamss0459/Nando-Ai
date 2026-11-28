@@ -5,6 +5,7 @@ import android.content.Intent
 import android.util.Log
 import com.example.BuildConfig
 import com.google.firebase.FirebaseApp
+import com.google.firebase.FirebaseOptions
 import com.google.firebase.appcheck.FirebaseAppCheck
 import com.google.firebase.appcheck.debug.DebugAppCheckProviderFactory
 import com.google.firebase.appcheck.recaptcha.RecaptchaAppCheckProviderFactory
@@ -20,6 +21,18 @@ fun configureAppCheck(context: Context, intent: Intent?) {
     try {
         if (FirebaseApp.getApps(context).isEmpty()) {
             FirebaseApp.initializeApp(context)
+        }
+        // Fallback: google-services plugin ne config inject nahi kiya to manually initialize karo
+        if (FirebaseApp.getApps(context).isEmpty()) {
+            val options = FirebaseOptions.Builder()
+                .setApplicationId("1:307250219646:android:88657cd3c1b93c5c99662f")
+                .setApiKey("AIzaSyBkhNd0oM06d9p_bN6LKBpdsUnr3hFfQE0")
+                .setProjectId("gen-lang-client-0432189274")
+                .setStorageBucket("gen-lang-client-0432189274.firebasestorage.app")
+                .setGcmSenderId("307250219646")
+                .build()
+            FirebaseApp.initializeApp(context, options)
+            Log.w(TAG, "FirebaseApp initialized manually with fallback options.")
         }
 
         if (BuildConfig.DEBUG) {
