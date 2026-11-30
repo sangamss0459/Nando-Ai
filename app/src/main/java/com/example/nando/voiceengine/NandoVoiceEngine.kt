@@ -40,6 +40,50 @@ enum class VoiceInputMode(val id: String, val displayName: String) {
     }
 }
 
+data class VoiceProfileInfo(
+    val name: String,
+    val displayLabel: String,
+    val languageTag: String,
+    val isFemaleLikely: Boolean
+)
+
+object VoiceProfileScorer {
+    private val clearFemaleIds = listOf(
+        "female", "x-sfg", "x-iob", "x-iod", "x-iog",
+        "x-tpf", "x-sfb", "x-ena", "x-enc", "x-hia", "x-hic",
+        "x-fis", "x-gba", "x-gbc"
+    )
+    private val maleOrHeavyIds = listOf(
+        "male", "_m_", "-m-", "x-end", "x-ene", "x-iom", "x-iol",
+        "x-tpd", "x-hid", "x-hie", "x-gbb", "x-gbd"
+    )
+
+    fun isFemaleVoiceName(voiceName: String): Boolean {
+        val lower = voiceName.lowercase()
+        if (maleOrHeavyIds.any { lower.contains(it) }) return false
+        return clearFemaleIds.any { lower.contains(it) }
+    }
+
+    fun scoreVoice(
+        voiceName: String,
+        language: String,
+        country: String,
+        targetLangPrefix: String,
+        quality: Int
+    ): Int {
+        val lower = voiceName.lowercase()
+        var score = 0
+        if (clearFemaleIds.any { lower.contains(it) }) score += 20
+        if (maleOrHeavyIds.any { lower.contains(it) }) score -= 40
+        if (language.equals(targetLangPrefix, ignoreCase = true)) score += 10
+        if (country.equals("IN", ignoreCase = true)) score += 5
+        if (quality >= android.speech.tts.Voice.QUALITY_VERY_HIGH) score += 8
+        else if (quality >= android.speech.tts.Voice.QUALITY_HIGH) score += 5
+        else if (quality <= android.speech.tts.Voice.QUALITY_LOW) score -= 10
+        return score
+    }
+}
+
 data class VoiceEngineState(
     val phase: VoiceEnginePhase = VoiceEnginePhase.IDLE,
     val partialTranscript: String = "",
@@ -48,6 +92,8 @@ data class VoiceEngineState(
     val isTtsReady: Boolean = false,
     val isHindiTtsSupported: Boolean = false,
     val selectedVoiceLabel: String = "Initializing...",
+    val selectedVoiceName: String = "",
+    val availableVoices: List<VoiceProfileInfo> = emptyList(),
     val activeInputMode: VoiceInputMode = VoiceInputMode.DIRECT_AUDIO,
     val lastError: String? = null
 )
@@ -73,10 +119,11 @@ class NandoVoiceEngine(
 
     private var speechRecognizer: SpeechRecognizer? = null
     private var textToSpeech: TextToSpeech? = null
-    private var currentSpeechRate: Float = 1.0f
-    private var currentPitch: Float = 1.08f
+    private var currentSpeechRate: Float = 1.06f
+    private var currentPitch: Float = 1.12f
     private var currentLanguage: AssistantLanguage = AssistantLanguage.HINGLISH
     private var currentInputMode: VoiceInputMode = VoiceInputMode.DIRECT_AUDIO
+    private var preferredVoiceName: String = ""
     private var isMuted: Boolean = false
     private var hasRetriedFallbackVoice = false
     private var ttsInitFailed = false
@@ -192,12 +239,14 @@ class NandoVoiceEngine(
         speechRate: Float,
         pitch: Float,
         muted: Boolean,
-        inputMode: VoiceInputMode
+        inputMode: VoiceInputMode,
+        preferredVoice: String = preferredVoiceName
     ) {
         currentLanguage = language
         currentSpeechRate = speechRate.coerceIn(0.6f, 1.6f)
         currentPitch = pitch.coerceIn(0.7f, 1.4f)
         currentInputMode = inputMode
+        preferredVoiceName = preferredVoice
         isMuted = muted
         _state.value = _state.value.copy(activeInputMode = inputMode)
         if (muted) {
@@ -221,7 +270,7 @@ class NandoVoiceEngine(
         val desiredLocale = when (language) {
             AssistantLanguage.ENGLISH -> Locale.Builder().setLanguage("en").setRegion("IN").build()
             AssistantLanguage.HINDI -> if (hindiReady) hindiLocale else Locale.US
-            AssistantLanguage.HINGLISH -> Locale.Builder().setLanguage("en").setRegion("IN").build()
+            AssistantLanguage.HINGLISH -> if (hindiReady) hindiLocale else Locale.Builder().setLanguage("en").setRegion("IN").build()
         }
         val langResult = tts.setLanguage(desiredLocale)
         if (langResult == TextToSpeech.LANG_MISSING_DATA || langResult == TextToSpeech.LANG_NOT_SUPPORTED) {
@@ -234,39 +283,72 @@ class NandoVoiceEngine(
             emptyList()
         }
 
-        val targetLangPrefix = if (language == AssistantLanguage.HINDI && hindiReady) "hi" else "en"
-        val femaleHints = listOf(
-            "female", "sfg", "iob", "iod", "x-sfg", "x-end",
-            "in-x-ene", "in-x-hia", "in-x-hic", "tpf", "sfb"
-        )
+        val targetLangPrefix = if ((language == AssistantLanguage.HINDI || language == AssistantLanguage.HINGLISH) && hindiReady) {
+            "hi"
+        } else {
+            "en"
+        }
 
-        // Filter out voices that are NOT installed locally or require network to avoid silent playback failure
+        // Filter out voices that are NOT installed locally or require network to avoid latency/silent failure
         val installedLocalVoices = voices.filter { v ->
             val notInstalled = v.features?.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED) == true
             !notInstalled && !v.isNetworkConnectionRequired
         }
 
+        val profileList = installedLocalVoices
+            .filter { it.locale.language in setOf("en", "hi") }
+            .sortedByDescending { v ->
+                VoiceProfileScorer.scoreVoice(
+                    voiceName = v.name,
+                    language = v.locale.language,
+                    country = v.locale.country,
+                    targetLangPrefix = targetLangPrefix,
+                    quality = v.quality
+                )
+            }
+            .take(12)
+            .map { v ->
+                val femaleLikely = VoiceProfileScorer.isFemaleVoiceName(v.name)
+                val langLabel = v.locale.toLanguageTag()
+                val friendlyName = v.name.substringAfterLast("#").take(22)
+                VoiceProfileInfo(
+                    name = v.name,
+                    displayLabel = "${v.locale.displayLanguage} • $friendlyName",
+                    languageTag = langLabel,
+                    isFemaleLikely = femaleLikely
+                )
+            }
+
         cachedLocalEnglishVoice = installedLocalVoices
             .filter { it.locale.language == "en" }
             .sortedByDescending { v ->
-                var score = 0
-                val lower = v.name.lowercase()
-                if (femaleHints.any { lower.contains(it) }) score += 10
-                if (v.locale.country.equals("IN", ignoreCase = true)) score += 5
-                score
+                VoiceProfileScorer.scoreVoice(
+                    voiceName = v.name,
+                    language = v.locale.language,
+                    country = v.locale.country,
+                    targetLangPrefix = "en",
+                    quality = v.quality
+                )
             }
             .firstOrNull()
 
-        val chosenVoice = installedLocalVoices
-            .filter { it.locale.language == targetLangPrefix }
-            .sortedByDescending { v ->
-                var score = 0
-                val lower = v.name.lowercase()
-                if (femaleHints.any { lower.contains(it) }) score += 10
-                if (v.locale.country.equals("IN", ignoreCase = true)) score += 5
-                score
-            }
-            .firstOrNull()
+        val userPickedVoice = preferredVoiceName.takeIf { it.isNotBlank() }?.let { picked ->
+            installedLocalVoices.firstOrNull { it.name == picked }
+        }
+
+        val chosenVoice = userPickedVoice
+            ?: installedLocalVoices
+                .filter { it.locale.language == targetLangPrefix }
+                .sortedByDescending { v ->
+                    VoiceProfileScorer.scoreVoice(
+                        voiceName = v.name,
+                        language = v.locale.language,
+                        country = v.locale.country,
+                        targetLangPrefix = targetLangPrefix,
+                        quality = v.quality
+                    )
+                }
+                .firstOrNull()
             ?: cachedLocalEnglishVoice
             ?: installedLocalVoices.firstOrNull()
 
@@ -280,6 +362,8 @@ class NandoVoiceEngine(
         _state.value = _state.value.copy(
             isTtsReady = true,
             isHindiTtsSupported = hindiReady,
+            selectedVoiceName = chosenVoice?.name.orEmpty(),
+            availableVoices = profileList,
             selectedVoiceLabel = chosenVoice?.let {
                 "${it.locale.displayLanguage} (${it.name.take(18)})"
             } ?: "${desiredLocale.displayLanguage} Default Installed Voice"
@@ -605,10 +689,13 @@ class NandoVoiceEngine(
 
     private fun sanitizeForSpeech(raw: String): String {
         return raw
+            .replace(Regex("https?://\\S+"), "")
             .replace("**", "")
             .replace("__", "")
             .replace("`", "")
             .replace("#", "")
+            .replace("~", "")
+            .replace("|", ", ")
             .replace(Regex("\\s+"), " ")
             .trim()
     }

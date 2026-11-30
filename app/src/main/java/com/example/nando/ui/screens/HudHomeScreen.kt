@@ -14,6 +14,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -43,10 +44,13 @@ import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Apps
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.BatteryChargingFull
 import androidx.compose.material.icons.filled.BatteryStd
 import androidx.compose.material.icons.filled.Brightness6
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.Folder
@@ -118,6 +122,8 @@ import com.example.nando.designsystem.NandoColors
 import com.example.nando.designsystem.NandoCoreReactor
 import com.example.nando.designsystem.StatusBadge
 import com.example.nando.designsystem.VoiceWaveformBar
+import com.example.nando.features.CustomFeatureUiState
+import com.example.nando.features.NandoCustomFeature
 import com.example.nando.settings.NandoSettingsState
 import com.example.nando.ui.ClockSnapshot
 import com.example.nando.ui.NandoHudViewModel
@@ -127,7 +133,9 @@ import com.example.nando.voiceengine.VoiceEngineState
 @Composable
 fun HudHomeScreen(
     viewModel: NandoHudViewModel,
+    onOpenChatStudio: () -> Unit,
     onOpenBrainCenter: () -> Unit,
+    onOpenFeatureForge: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenModule: (String) -> Unit
 ) {
@@ -140,6 +148,7 @@ fun HudHomeScreen(
     val streamingReply by viewModel.streamingReply.collectAsStateWithLifecycle()
     val statusBanner by viewModel.statusBanner.collectAsStateWithLifecycle()
     val auditLog by viewModel.auditLog.collectAsStateWithLifecycle()
+    val featureState by viewModel.customFeatureState.collectAsStateWithLifecycle()
 
     val snackbarHostState = remember { SnackbarHostState() }
 
@@ -231,6 +240,7 @@ fun HudHomeScreen(
                 HudTopHeader(
                     clock = clock,
                     telemetry = telemetry,
+                    onOpenChatStudio = onOpenChatStudio,
                     onOpenBrainCenter = onOpenBrainCenter,
                     onOpenSettings = onOpenSettings
                 )
@@ -276,9 +286,12 @@ fun HudHomeScreen(
                         voiceState = voiceState,
                         conversation = conversation,
                         streamingReply = streamingReply,
+                        featureState = featureState,
                         onMicTap = triggerMicTap,
                         onSystemVoicePopup = launchSystemVoicePopup,
+                        onOpenChatStudio = onOpenChatStudio,
                         onOpenBrainCenter = onOpenBrainCenter,
+                        onOpenFeatureForge = onOpenFeatureForge,
                         onOpenModule = onOpenModule
                     )
                 } else {
@@ -289,9 +302,12 @@ fun HudHomeScreen(
                         voiceState = voiceState,
                         conversation = conversation,
                         streamingReply = streamingReply,
+                        featureState = featureState,
                         onMicTap = triggerMicTap,
                         onSystemVoicePopup = launchSystemVoicePopup,
+                        onOpenChatStudio = onOpenChatStudio,
                         onOpenBrainCenter = onOpenBrainCenter,
+                        onOpenFeatureForge = onOpenFeatureForge,
                         onOpenModule = onOpenModule
                     )
                 }
@@ -304,6 +320,7 @@ fun HudHomeScreen(
 private fun HudTopHeader(
     clock: ClockSnapshot,
     telemetry: DeviceTelemetrySnapshot,
+    onOpenChatStudio: () -> Unit,
     onOpenBrainCenter: () -> Unit,
     onOpenSettings: () -> Unit
 ) {
@@ -381,6 +398,18 @@ private fun HudTopHeader(
 
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(
+                    onClick = onOpenChatStudio,
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("nav_chat_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.Chat,
+                        contentDescription = "Open Text Chat Studio",
+                        tint = NandoColors.ElectricCyan
+                    )
+                }
+                IconButton(
                     onClick = onOpenBrainCenter,
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
@@ -417,9 +446,12 @@ private fun WideJarvisHudLayout(
     voiceState: VoiceEngineState,
     conversation: List<VoiceTurnMessage>,
     streamingReply: String?,
+    featureState: CustomFeatureUiState,
     onMicTap: () -> Unit,
     onSystemVoicePopup: () -> Unit,
+    onOpenChatStudio: () -> Unit,
     onOpenBrainCenter: () -> Unit,
+    onOpenFeatureForge: () -> Unit,
     onOpenModule: (String) -> Unit
 ) {
     Row(
@@ -441,6 +473,10 @@ private fun WideJarvisHudLayout(
                 voiceState = voiceState,
                 conversation = conversation,
                 streamingReply = streamingReply,
+                activeVoiceFeature = featureState.activeVoiceFeature,
+                onClearVoiceFeature = { viewModel.activateFeatureInVoice(null) },
+                onOpenFeatureForge = onOpenFeatureForge,
+                onOpenVoiceStudio = { onOpenModule("voice_engine") },
                 onMicTap = onMicTap,
                 onSystemVoicePopup = onSystemVoicePopup,
                 onSendVoiceNow = { viewModel.finishVoiceCaptureNow() },
@@ -472,6 +508,8 @@ private fun WideJarvisHudLayout(
                 activeBrainLabel = "${settings.activeBrain.brainLabel} • ${voiceState.phase.name}",
                 size = 240.dp
             )
+            Spacer(modifier = Modifier.height(10.dp))
+            ActivePhasesQuickStrip(onOpenModule = onOpenModule)
             Spacer(modifier = Modifier.height(14.dp))
             HolographicGlobeCard(modifier = Modifier.fillMaxWidth())
         }
@@ -483,7 +521,22 @@ private fun WideJarvisHudLayout(
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            CustomFeaturesHudPanel(
+                pinnedFeatures = featureState.hudPinnedFeatures,
+                totalCount = featureState.features.size,
+                activeVoiceFeatureId = featureState.activeVoiceFeatureId,
+                onAddFeature = onOpenFeatureForge,
+                onOpenInChat = { feature ->
+                    viewModel.openFeatureInChat(feature)
+                    onOpenChatStudio()
+                },
+                onUseVoice = { feature ->
+                    viewModel.activateFeatureInVoice(feature)
+                }
+            )
             QuickActionsPanel(
+                onTextChat = onOpenChatStudio,
+                onMultiBrain = onOpenBrainCenter,
                 onOpenApps = { viewModel.requestOpenAndroidSettings() },
                 onYouTube = { viewModel.requestOpenYouTube() },
                 onWhatsApp = { viewModel.requestOpenWhatsApp() },
@@ -504,9 +557,12 @@ private fun CompactJarvisHudLayout(
     voiceState: VoiceEngineState,
     conversation: List<VoiceTurnMessage>,
     streamingReply: String?,
+    featureState: CustomFeatureUiState,
     onMicTap: () -> Unit,
     onSystemVoicePopup: () -> Unit,
+    onOpenChatStudio: () -> Unit,
     onOpenBrainCenter: () -> Unit,
+    onOpenFeatureForge: () -> Unit,
     onOpenModule: (String) -> Unit
 ) {
     LazyColumn(
@@ -528,12 +584,19 @@ private fun CompactJarvisHudLayout(
             }
         }
         item {
+            ActivePhasesQuickStrip(onOpenModule = onOpenModule)
+        }
+        item {
             AssistantVoiceCard(
                 greeting = viewModel.greetingForLanguage(settings.language, telemetry.isNetworkOnline),
                 settings = settings,
                 voiceState = voiceState,
                 conversation = conversation,
                 streamingReply = streamingReply,
+                activeVoiceFeature = featureState.activeVoiceFeature,
+                onClearVoiceFeature = { viewModel.activateFeatureInVoice(null) },
+                onOpenFeatureForge = onOpenFeatureForge,
+                onOpenVoiceStudio = { onOpenModule("voice_engine") },
                 onMicTap = onMicTap,
                 onSystemVoicePopup = onSystemVoicePopup,
                 onSendVoiceNow = { viewModel.finishVoiceCaptureNow() },
@@ -543,6 +606,21 @@ private fun CompactJarvisHudLayout(
                 onSpeakGreeting = { viewModel.speakGreetingAloud() },
                 onClearChat = { viewModel.clearConversation() },
                 onSendText = { viewModel.sendVoiceOrTextMessage(it) }
+            )
+        }
+        item {
+            CustomFeaturesHudPanel(
+                pinnedFeatures = featureState.hudPinnedFeatures,
+                totalCount = featureState.features.size,
+                activeVoiceFeatureId = featureState.activeVoiceFeatureId,
+                onAddFeature = onOpenFeatureForge,
+                onOpenInChat = { feature ->
+                    viewModel.openFeatureInChat(feature)
+                    onOpenChatStudio()
+                },
+                onUseVoice = { feature ->
+                    viewModel.activateFeatureInVoice(feature)
+                }
             )
         }
         item {
@@ -557,6 +635,8 @@ private fun CompactJarvisHudLayout(
         }
         item {
             QuickActionsPanel(
+                onTextChat = onOpenChatStudio,
+                onMultiBrain = onOpenBrainCenter,
                 onOpenApps = { viewModel.requestOpenAndroidSettings() },
                 onYouTube = { viewModel.requestOpenYouTube() },
                 onWhatsApp = { viewModel.requestOpenWhatsApp() },
@@ -578,6 +658,10 @@ private fun AssistantVoiceCard(
     voiceState: VoiceEngineState,
     conversation: List<VoiceTurnMessage>,
     streamingReply: String?,
+    activeVoiceFeature: NandoCustomFeature?,
+    onClearVoiceFeature: () -> Unit,
+    onOpenFeatureForge: () -> Unit,
+    onOpenVoiceStudio: () -> Unit,
     onMicTap: () -> Unit,
     onSystemVoicePopup: () -> Unit,
     onSendVoiceNow: () -> Unit,
@@ -628,6 +712,7 @@ private fun AssistantVoiceCard(
             Spacer(modifier = Modifier.width(10.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -662,6 +747,63 @@ private fun AssistantVoiceCard(
                             color = NandoColors.ElectricCyan,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                         )
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = NandoColors.StatusOnline.copy(alpha = 0.14f),
+                        border = BorderStroke(1.dp, NandoColors.StatusOnline.copy(alpha = 0.65f)),
+                        modifier = Modifier
+                            .clickable(onClick = onOpenVoiceStudio)
+                            .testTag("assistant_voice_studio_chip")
+                    ) {
+                        Text(
+                            text = "P5 STUDIO",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = NandoColors.StatusOnline,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                        )
+                    }
+                    if (activeVoiceFeature != null) {
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = NandoColors.StatusOnline.copy(alpha = 0.16f),
+                            border = BorderStroke(1.dp, NandoColors.StatusOnline),
+                            modifier = Modifier
+                                .clickable(onClick = onClearVoiceFeature)
+                                .testTag("assistant_active_voice_feature_chip")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "Mode: ${activeVoiceFeature.name}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = NandoColors.StatusOnline
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Icon(
+                                    imageVector = Icons.Filled.Close,
+                                    contentDescription = "Reset standard voice mode",
+                                    tint = NandoColors.StatusOnline,
+                                    modifier = Modifier.size(12.dp)
+                                )
+                            }
+                        }
+                    } else {
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = NandoColors.PanelElevated,
+                            border = BorderStroke(1.dp, NandoColors.ElectricCyan.copy(alpha = 0.4f)),
+                            modifier = Modifier.clickable(onClick = onOpenFeatureForge)
+                        ) {
+                            Text(
+                                text = "+ FEATURE",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = NandoColors.ElectricCyan,
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                            )
+                        }
                     }
                 }
                 Spacer(modifier = Modifier.height(6.dp))
@@ -1032,7 +1174,220 @@ private fun TelemetryProgressRow(
 }
 
 @Composable
+private fun ActivePhasesQuickStrip(
+    onOpenModule: (String) -> Unit
+) {
+    val chips = listOf(
+        Triple("Phase 1: Core & Settings", Icons.Filled.Settings, "settings"),
+        Triple("Phase 2: Chat Studio", Icons.AutoMirrored.Filled.Chat, "chat"),
+        Triple("Phase 3: Multi-Brain", Icons.Filled.Psychology, "ai_engine"),
+        Triple("Phase 4: Feature Forge", Icons.Filled.AutoAwesome, "feature_forge"),
+        Triple("Phase 5: Voice Studio", Icons.Filled.Mic, "voice_engine"),
+        Triple("Phase 6: Memory", Icons.Filled.Memory, "memory"),
+        Triple("Phase 7: Coding", Icons.Filled.Code, "coding_studio"),
+        Triple("Phase 8: Security", Icons.Filled.Security, "cybersecurity"),
+        Triple("Phase 9: Device", Icons.Filled.TouchApp, "device_control"),
+        Triple("Phase 10: Files & ZIP", Icons.Filled.Folder, "file_manager"),
+        Triple("Phase 11: Plugins", Icons.Filled.Extension, "plugins")
+    )
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        chips.forEach { (label, icon, moduleId) ->
+            val isHighlighted = moduleId == "chat" || moduleId == "ai_engine" || moduleId == "feature_forge"
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = if (isHighlighted) NandoColors.ElectricCyan.copy(alpha = 0.16f) else NandoColors.PanelElevated.copy(alpha = 0.9f),
+                border = BorderStroke(
+                    1.dp,
+                    if (isHighlighted) NandoColors.ElectricCyan else NandoColors.StatusOnline.copy(alpha = 0.5f)
+                ),
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .clickable { onOpenModule(moduleId) }
+                    .testTag("phase_strip_$moduleId")
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = if (isHighlighted) NandoColors.ElectricCyan else NandoColors.StatusOnline,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = NandoColors.TextPrimary
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CustomFeaturesHudPanel(
+    pinnedFeatures: List<NandoCustomFeature>,
+    totalCount: Int,
+    activeVoiceFeatureId: String?,
+    onAddFeature: () -> Unit,
+    onOpenInChat: (NandoCustomFeature) -> Unit,
+    onUseVoice: (NandoCustomFeature) -> Unit
+) {
+    HudPanel(
+        title = "My Custom Features (Phase 4)",
+        trailingBadge = "$totalCount SAVED",
+        accentColor = NandoColors.ElectricCyan
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (pinnedFeatures.isEmpty()) {
+                Text(
+                    text = "Build your own custom AI skills, bots & workflows inside Nando (manual or AI Auto-Build) and pin them here for 1-tap access.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = NandoColors.TextSecondary
+                )
+            } else {
+                pinnedFeatures.forEach { feature ->
+                    val isVoiceActive = feature.id == activeVoiceFeatureId
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = NandoColors.DeepSpace.copy(alpha = 0.65f),
+                        border = BorderStroke(
+                            1.dp,
+                            if (isVoiceActive) NandoColors.StatusOnline else NandoColors.ElectricCyan.copy(alpha = 0.45f)
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(10.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.AutoAwesome,
+                                        contentDescription = null,
+                                        tint = NandoColors.ElectricCyan,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = feature.name,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = NandoColors.TextPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                StatusBadge(
+                                    label = feature.category.displayName,
+                                    color = NandoColors.NeonAzure
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = feature.description,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = NandoColors.TextSecondary,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = NandoColors.ElectricCyan.copy(alpha = 0.16f),
+                                    border = BorderStroke(1.dp, NandoColors.ElectricCyan),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clickable { onOpenInChat(feature) }
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(vertical = 6.dp),
+                                        horizontalArrangement = Arrangement.Center,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Icon(Icons.AutoMirrored.Filled.Chat, contentDescription = null, tint = NandoColors.ElectricCyan, modifier = Modifier.size(14.dp))
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text("Run in Chat", style = MaterialTheme.typography.labelSmall, color = NandoColors.ElectricCyan)
+                                    }
+                                }
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = if (isVoiceActive) NandoColors.StatusOnline.copy(alpha = 0.2f) else NandoColors.PanelElevated,
+                                    border = BorderStroke(1.dp, if (isVoiceActive) NandoColors.StatusOnline else NandoColors.HudBorder),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clickable { onUseVoice(feature) }
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(vertical = 6.dp),
+                                        horizontalArrangement = Arrangement.Center,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Icon(Icons.Filled.Mic, contentDescription = null, tint = if (isVoiceActive) NandoColors.StatusOnline else NandoColors.NeonAzure, modifier = Modifier.size(14.dp))
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text(
+                                            text = if (isVoiceActive) "Voice Active" else "Use Voice",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = if (isVoiceActive) NandoColors.StatusOnline else NandoColors.TextPrimary
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = NandoColors.ElectricCyan.copy(alpha = 0.16f),
+                border = BorderStroke(1.dp, NandoColors.ElectricCyan),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .minimumInteractiveComponentSize()
+                    .clickable(onClick = onAddFeature)
+                    .testTag("hud_add_new_feature_button")
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Icons.Filled.Add, contentDescription = null, tint = NandoColors.ElectricCyan, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "+ Add New Feature to Nando",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = NandoColors.ElectricCyan
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun QuickActionsPanel(
+    onTextChat: () -> Unit,
+    onMultiBrain: () -> Unit,
     onOpenApps: () -> Unit,
     onYouTube: () -> Unit,
     onWhatsApp: () -> Unit,
@@ -1045,6 +1400,24 @@ private fun QuickActionsPanel(
         trailingBadge = "APPROVAL GATE"
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                HudActionTile(
+                    label = "Text Chat (P2)",
+                    icon = Icons.AutoMirrored.Filled.Chat,
+                    onClick = onTextChat,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("quick_action_text_chat")
+                )
+                HudActionTile(
+                    label = "Multi-Brain (P3)",
+                    icon = Icons.Filled.Psychology,
+                    onClick = onMultiBrain,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("quick_action_multi_brain")
+                )
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 HudActionTile(
                     label = "Open Apps",
@@ -1083,7 +1456,7 @@ private fun QuickActionsPanel(
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 HudActionTile(
-                    label = "Coding",
+                    label = "Coding (P7)",
                     icon = Icons.Filled.Code,
                     onClick = onCoding,
                     modifier = Modifier
@@ -1091,7 +1464,7 @@ private fun QuickActionsPanel(
                         .testTag("quick_action_coding")
                 )
                 HudActionTile(
-                    label = "More Tools",
+                    label = "More Tools (P11)",
                     icon = Icons.Filled.MoreHoriz,
                     onClick = onMoreTools,
                     modifier = Modifier
@@ -1145,23 +1518,26 @@ private fun FeaturesPanel(
     onOpenModule: (String) -> Unit
 ) {
     HudPanel(
-        title = "Features & Architecture",
-        trailingBadge = "ROADMAP"
+        title = "All Phases & Modules (1–11)",
+        trailingBadge = "PHASE 1–11 ACTIVE"
     ) {
         val features = listOf(
-            Triple("Voice-to-Voice Chat", Icons.Filled.Mic, "voice_engine" to "Active"),
-            Triple("Text Chat Studio", Icons.AutoMirrored.Filled.Chat, "chat" to "Phase 2"),
-            Triple("Touch Screen Control", Icons.Filled.TouchApp, "device_control" to "Phase 7"),
-            Triple("Smart Automation", Icons.Filled.Hub, "plugins" to "Phase 8"),
-            Triple("Coding Assistant", Icons.Filled.Code, "coding_studio" to "Phase 5"),
-            Triple("Ethical Hacking Lab", Icons.Filled.Security, "cybersecurity" to "Phase 6"),
-            Triple("Memory Center", Icons.Filled.Memory, "memory" to "Phase 4"),
-            Triple("Plugin Center", Icons.Filled.Extension, "plugins" to "Phase 8")
+            Triple("Core HUD & Settings", Icons.Filled.Settings, "settings" to "Phase 1 • Active"),
+            Triple("Text Chat Studio", Icons.AutoMirrored.Filled.Chat, "chat" to "Phase 2 • Active"),
+            Triple("Multi-Brain AI Engine", Icons.Filled.Psychology, "ai_engine" to "Phase 3 • Active"),
+            Triple("Custom Feature Forge (+ Add)", Icons.Filled.AutoAwesome, "feature_forge" to "Phase 4 • Active"),
+            Triple("Female Voice Studio", Icons.Filled.Mic, "voice_engine" to "Phase 5 • Active"),
+            Triple("5-Tier Memory Center", Icons.Filled.Memory, "memory" to "Phase 6 • Active"),
+            Triple("Coding Assistant", Icons.Filled.Code, "coding_studio" to "Phase 7 • Active"),
+            Triple("Ethical Hacking Lab", Icons.Filled.Security, "cybersecurity" to "Phase 8 • Active"),
+            Triple("Device Control & Comms", Icons.Filled.TouchApp, "device_control" to "Phase 9 • Active"),
+            Triple("File & ZIP Manager", Icons.Filled.Folder, "file_manager" to "Phase 10 • Active"),
+            Triple("Plugin & Agent Center", Icons.Filled.Extension, "plugins" to "Phase 11 • Active")
         )
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             features.forEach { (title, icon, target) ->
                 val (moduleId, phaseLabel) = target
-                val badgeColor = if (phaseLabel == "Active") NandoColors.StatusOnline else NandoColors.TextSecondary
+                val badgeColor = NandoColors.StatusOnline
                 Surface(
                     shape = RoundedCornerShape(8.dp),
                     color = NandoColors.DeepSpace.copy(alpha = 0.55f),

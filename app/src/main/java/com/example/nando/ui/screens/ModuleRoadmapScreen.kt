@@ -48,7 +48,9 @@ fun ModuleRoadmapScreen(
 ) {
     val module = NandoModuleCatalog.findById(moduleId)
     val badgeColor = when (module.status) {
-        ModulePhaseStatus.ACTIVE_PHASE_1 -> NandoColors.StatusOnline
+        ModulePhaseStatus.ACTIVE_PHASE_1,
+        ModulePhaseStatus.ACTIVE_PHASE_2,
+        ModulePhaseStatus.ACTIVE -> NandoColors.StatusOnline
         ModulePhaseStatus.ARCHITECTURE_READY -> NandoColors.ElectricCyan
         ModulePhaseStatus.PLANNED -> NandoColors.StatusWarning
     }
@@ -122,9 +124,13 @@ fun ModuleRoadmapScreen(
                         )
                         Spacer(modifier = Modifier.height(8.dp))
                         Text(
-                            text = "Note: Phase 1 does not simulate unimplemented features. Implementation begins only after your approval for ${module.phase}.",
+                            text = if (module.status.isActive) {
+                                "This module is active and enforces Nando's Strict User Control System ('May I proceed?')."
+                            } else {
+                                "Implementation begins only after your approval for ${module.phase}."
+                            },
                             style = MaterialTheme.typography.bodyMedium,
-                            color = NandoColors.StatusWarning
+                            color = if (module.status.isActive) NandoColors.StatusOnline else NandoColors.StatusWarning
                         )
                     }
                 }

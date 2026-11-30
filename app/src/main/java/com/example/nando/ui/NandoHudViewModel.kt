@@ -3,15 +3,24 @@ package com.example.nando.ui
 import android.Manifest
 import android.app.Application
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.util.Log
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import com.example.nando.aiengine.AiBrainCatalog
 import com.example.nando.aiengine.AiBrainRegistration
 import com.example.nando.aiengine.AiProviderId
 import com.example.nando.aiengine.GeminiVoiceBrain
+import com.example.nando.aiengine.MultiBrainRegistryManager
+import com.example.nando.aiengine.ProviderConnectionStatus
 import com.example.nando.aiengine.VoiceTurnMessage
+import com.example.nando.chat.ChatAttachmentLoader
+import com.example.nando.chat.ChatStudioController
+import com.example.nando.chat.ChatStudioUiState
+import com.example.nando.codingstudio.CodingActionType
+import com.example.nando.codingstudio.CodingLanguage
+import com.example.nando.codingstudio.CodingStudioController
+import com.example.nando.codingstudio.CodingStudioUiState
 import com.example.nando.core.ActionApprovalCoordinator
 import com.example.nando.core.ActionRiskLevel
 import com.example.nando.core.ApprovalAuditEntry
@@ -20,16 +29,33 @@ import com.example.nando.core.DefaultAgentCoordinator
 import com.example.nando.core.DeviceTelemetryRepository
 import com.example.nando.core.DeviceTelemetrySnapshot
 import com.example.nando.core.NandoAgentRole
+import com.example.nando.cybersecurity.SecurityAuditMode
+import com.example.nando.cybersecurity.SecurityLabController
+import com.example.nando.cybersecurity.SecurityLabUiState
 import com.example.nando.devicecontrol.DeviceLaunchOutcome
 import com.example.nando.devicecontrol.DeviceLauncher
+import com.example.nando.features.CustomFeatureController
+import com.example.nando.features.CustomFeatureDraft
+import com.example.nando.features.CustomFeatureUiState
+import com.example.nando.features.NandoCustomFeature
+import com.example.nando.filemanager.FileManagerController
+import com.example.nando.filemanager.FileManagerUiState
+import com.example.nando.filemanager.WorkspaceDocument
 import com.example.nando.memory.MemoryCategory
+import com.example.nando.memory.MemoryCenterController
+import com.example.nando.memory.MemoryCenterUiState
+import com.example.nando.memory.MemoryRecord
 import com.example.nando.memory.MemorySyncState
 import com.example.nando.permissions.PermissionAuditItem
 import com.example.nando.permissions.PermissionGate
+import com.example.nando.plugins.PluginCenterController
+import com.example.nando.plugins.PluginCenterUiState
+import com.example.nando.plugins.PluginUiItem
 import com.example.nando.settings.AssistantLanguage
 import com.example.nando.settings.AssistantPersonality
 import com.example.nando.settings.NandoSettingsRepository
 import com.example.nando.settings.NandoSettingsState
+import com.example.nando.settings.VoicePreset
 import com.example.nando.voiceengine.NandoVoiceEngine
 import com.example.nando.voiceengine.VoiceEnginePhase
 import com.example.nando.voiceengine.VoiceEngineState
@@ -68,6 +94,7 @@ class NandoHudViewModel(application: Application) : AndroidViewModel(application
     private val agentCoordinator = DefaultAgentCoordinator()
     private val geminiVoiceBrain = GeminiVoiceBrain()
     val approvalCoordinator = ActionApprovalCoordinator()
+    val multiBrainManager = MultiBrainRegistryManager(application)
 
     val settings: StateFlow<NandoSettingsState> = settingsRepository.settingsFlow
         .stateIn(
@@ -85,8 +112,7 @@ class NandoHudViewModel(application: Application) : AndroidViewModel(application
     private val _permissions = MutableStateFlow(permissionGate.inspectPermissions())
     val permissions: StateFlow<List<PermissionAuditItem>> = _permissions.asStateFlow()
 
-    private val _brainCatalog = MutableStateFlow(AiBrainCatalog.phaseOneRegistrations())
-    val brainCatalog: StateFlow<List<AiBrainRegistration>> = _brainCatalog.asStateFlow()
+    val brainCatalog: StateFlow<List<AiBrainRegistration>> = multiBrainManager.registrations
 
     private val _conversation = MutableStateFlow<List<VoiceTurnMessage>>(emptyList())
     val conversation: StateFlow<List<VoiceTurnMessage>> = _conversation.asStateFlow()
@@ -96,6 +122,69 @@ class NandoHudViewModel(application: Application) : AndroidViewModel(application
 
     private val _statusBanner = MutableStateFlow<String?>(null)
     val statusBanner: StateFlow<String?> = _statusBanner.asStateFlow()
+
+    private val chatController = ChatStudioController(
+        context = application,
+        scope = viewModelScope,
+        multiBrain = multiBrainManager,
+        approvalCoordinator = approvalCoordinator,
+        onStatusNotice = { msg -> _statusBanner.value = msg }
+    )
+    val chatState: StateFlow<ChatStudioUiState> = chatController.state
+
+    private val memoryController = MemoryCenterController(
+        context = application,
+        scope = viewModelScope,
+        multiBrain = multiBrainManager,
+        approvalCoordinator = approvalCoordinator,
+        onStatusNotice = { msg -> _statusBanner.value = msg }
+    )
+    val memoryState: StateFlow<MemoryCenterUiState> = memoryController.state
+
+    private val codingController = CodingStudioController(
+        context = application,
+        scope = viewModelScope,
+        multiBrain = multiBrainManager,
+        approvalCoordinator = approvalCoordinator,
+        onStatusNotice = { msg -> _statusBanner.value = msg }
+    )
+    val codingState: StateFlow<CodingStudioUiState> = codingController.state
+
+    private val securityController = SecurityLabController(
+        context = application,
+        scope = viewModelScope,
+        multiBrain = multiBrainManager,
+        approvalCoordinator = approvalCoordinator,
+        onStatusNotice = { msg -> _statusBanner.value = msg }
+    )
+    val securityState: StateFlow<SecurityLabUiState> = securityController.state
+
+    private val fileManagerController = FileManagerController(
+        context = application,
+        scope = viewModelScope,
+        multiBrain = multiBrainManager,
+        approvalCoordinator = approvalCoordinator,
+        onStatusNotice = { msg -> _statusBanner.value = msg }
+    )
+    val fileManagerState: StateFlow<FileManagerUiState> = fileManagerController.state
+
+    private val pluginController = PluginCenterController(
+        context = application,
+        scope = viewModelScope,
+        multiBrain = multiBrainManager,
+        approvalCoordinator = approvalCoordinator,
+        onStatusNotice = { msg -> _statusBanner.value = msg }
+    )
+    val pluginState: StateFlow<PluginCenterUiState> = pluginController.state
+
+    private val customFeatureController = CustomFeatureController(
+        context = application,
+        scope = viewModelScope,
+        multiBrain = multiBrainManager,
+        approvalCoordinator = approvalCoordinator,
+        onStatusNotice = { msg -> _statusBanner.value = msg }
+    )
+    val customFeatureState: StateFlow<CustomFeatureUiState> = customFeatureController.state
 
     private var activeAiJob: Job? = null
     private var lastTurnWasVoice = false
@@ -132,7 +221,8 @@ class NandoHudViewModel(application: Application) : AndroidViewModel(application
                     speechRate = s.voiceSpeed,
                     pitch = s.voicePitch,
                     muted = s.voiceMuted,
-                    inputMode = s.voiceInputMode
+                    inputMode = s.voiceInputMode,
+                    preferredVoice = s.preferredVoiceName
                 )
             }
         }
@@ -250,6 +340,10 @@ class NandoHudViewModel(application: Application) : AndroidViewModel(application
 
         val currentSettings = settings.value
         val allowDevanagari = voiceState.value.isHindiTtsSupported
+        val activeFeature = customFeatureState.value.activeVoiceFeature
+        geminiVoiceBrain.setActiveFeatureInstruction(
+            activeFeature?.let { "${it.name}: ${it.systemPrompt}" }
+        )
 
         streamReplyFromFlow(
             userLabel = text,
@@ -262,9 +356,56 @@ class NandoHudViewModel(application: Application) : AndroidViewModel(application
         )
     }
 
+    fun speakVoiceSample(sampleText: String) {
+        lastTurnWasVoice = false
+        if (settings.value.voiceMuted) {
+            viewModelScope.launch { settingsRepository.setVoiceMuted(false) }
+        }
+        val started = voiceEngine.speak(sampleText, queueAdd = false)
+        if (!started) {
+            _statusBanner.value = "Device Text-to-Speech unavailable. Check media volume or TTS engine."
+        }
+    }
+
+    fun selectPreferredVoice(voiceName: String, previewText: String? = null) {
+        viewModelScope.launch {
+            settingsRepository.setPreferredVoiceName(voiceName)
+            val s = settings.value
+            voiceEngine.updateVoicePreferences(
+                language = s.language,
+                speechRate = s.voiceSpeed,
+                pitch = s.voicePitch,
+                muted = false,
+                inputMode = s.voiceInputMode,
+                preferredVoice = voiceName
+            )
+            if (s.voiceMuted) {
+                settingsRepository.setVoiceMuted(false)
+            }
+            previewText?.takeIf { it.isNotBlank() }?.let { voiceEngine.speak(it, queueAdd = false) }
+            _statusBanner.value = if (voiceName.isBlank()) {
+                "Voice profile reset to automatic female selection."
+            } else {
+                "Voice profile updated."
+            }
+        }
+    }
+
+    fun applyVoicePreset(preset: VoicePreset) {
+        viewModelScope.launch {
+            settingsRepository.setVoiceSpeed(preset.speed)
+            settingsRepository.setVoicePitch(preset.pitch)
+            _statusBanner.value = "Voice preset active: ${preset.label}"
+        }
+    }
+
     private fun sendRecordedAudio(wavBytes: ByteArray) {
         val currentSettings = settings.value
         val allowDevanagari = voiceState.value.isHindiTtsSupported
+        val activeFeature = customFeatureState.value.activeVoiceFeature
+        geminiVoiceBrain.setActiveFeatureInstruction(
+            activeFeature?.let { "${it.name}: ${it.systemPrompt}" }
+        )
 
         streamReplyFromFlow(
             userLabel = "[Voice Message]",
@@ -381,7 +522,7 @@ class NandoHudViewModel(application: Application) : AndroidViewModel(application
                 if (i >= 3 || ch == '\n') {
                     return i
                 }
-            } else if (isFirstChunk && (ch == ',' || ch == ';' || ch == '—') && i >= 24) {
+            } else if (isFirstChunk && (ch == ',' || ch == ';' || ch == ':' || ch == '—') && i >= 14) {
                 return i
             }
         }
@@ -392,19 +533,19 @@ class NandoHudViewModel(application: Application) : AndroidViewModel(application
         val netText = if (isOnline) "online" else "offline"
         return when (language) {
             AssistantLanguage.ENGLISH ->
-                "Hello, I am Nando ($netText). Tap Talk to Nando and speak anytime—I am listening."
+                "Hi, I am Nando ($netText). Ask me anything—I am ready!"
             AssistantLanguage.HINDI ->
-                "Namaste, main Nando hoon ($netText). Talk to Nando dabaiye aur mujhse baat kijiye."
+                "नमस्ते, मैं Nando हूँ ($netText)। बताइए, आज मैं आपकी क्या help कर सकती हूँ?"
             AssistantLanguage.HINGLISH ->
-                "Namaste, main Nando hoon ($netText). Talk to Nando dabao aur mujhse baat karo—main sun rahi hoon!"
+                "नमस्ते! मैं Nando हूँ ($netText)। बोलिए, आपकी क्या help करूँ?"
         }
     }
 
     fun memorySyncSummary(state: NandoSettingsState): MemorySyncState = MemorySyncState(
         isPaused = state.memoryPaused,
         isCloudSyncEnabled = state.cloudSyncEnabled,
-        totalRecords = 0,
-        phaseStatus = "Phase 4 Architecture Ready (No silent memory writes)"
+        totalRecords = memoryState.value.allRecords.size,
+        phaseStatus = "Phase 6 Active (${memoryState.value.allRecords.size} stored)"
     )
 
     // --- Approval-gated Device Launch Actions ---
@@ -540,13 +681,234 @@ class NandoHudViewModel(application: Application) : AndroidViewModel(application
     fun selectActiveBrain(provider: AiProviderId) {
         viewModelScope.launch {
             settingsRepository.setActiveBrain(provider)
-            _statusBanner.value = if (provider == AiProviderId.GEMINI) {
-                "Active Brain: Gemini (Connected via Firebase AI Logic)."
-            } else {
-                "Selected ${provider.brainLabel} preference. Voice & Chat use Gemini until Phase 2 adapters."
+            _statusBanner.value = when {
+                provider == AiProviderId.GEMINI ->
+                    "Active Brain: Gemini (${multiBrainManager.selectedModelFor(provider)})."
+                provider == AiProviderId.MULTI_BRAIN ->
+                    "Active Brain: Multi-Brain Orchestrator (Propose → Review → Verify)."
+                multiBrainManager.isProviderReady(provider) ->
+                    "Active Brain: ${provider.brainLabel} (${multiBrainManager.selectedModelFor(provider)})."
+                else ->
+                    "Selected ${provider.brainLabel}. Configure API key & test connection to connect."
             }
         }
     }
+
+    fun testBrainConnection(provider: AiProviderId) {
+        viewModelScope.launch {
+            val status = multiBrainManager.testConnectionAndDiscover(provider)
+            _statusBanner.value = when (status) {
+                is ProviderConnectionStatus.Connected ->
+                    "${provider.brainLabel} connected (${status.latencyMs}ms) • ${status.activeModel}"
+                is ProviderConnectionStatus.NotConfigured ->
+                    "${provider.brainLabel}: ${status.reason}"
+                is ProviderConnectionStatus.Error ->
+                    "${provider.brainLabel} error: ${status.message}"
+                is ProviderConnectionStatus.Connecting -> "Testing ${provider.brainLabel}..."
+            }
+        }
+    }
+
+    fun configureProviderKey(provider: AiProviderId, key: String) {
+        multiBrainManager.saveApiKey(provider, key)
+        if (key.isNotBlank()) {
+            testBrainConnection(provider)
+        } else {
+            _statusBanner.value = "Cleared API key for ${provider.brainLabel}."
+        }
+    }
+
+    fun selectProviderModel(provider: AiProviderId, modelId: String) {
+        multiBrainManager.selectModel(provider, modelId)
+        _statusBanner.value = "${provider.brainLabel} model set to $modelId"
+    }
+
+    fun hasProviderApiKey(provider: AiProviderId): Boolean = multiBrainManager.hasApiKey(provider)
+
+    // --- Phase 2: Text Chat Studio Actions ---
+
+    fun updateChatSearch(query: String) = chatController.updateSearchQuery(query)
+    fun createNewChat() = chatController.createNewConversation(settings.value.activeBrain)
+    fun selectChat(conversationId: String) = chatController.selectConversation(conversationId)
+    fun renameChat(conversationId: String, title: String) = chatController.renameConversation(conversationId, title)
+    fun deleteChat(conversationId: String) = chatController.requestDeleteConversation(conversationId)
+    fun setChatModel(conversationId: String, provider: AiProviderId, modelId: String) =
+        chatController.setConversationModel(conversationId, provider, modelId)
+    fun toggleChatVoiceContext(conversationId: String) = chatController.toggleShareVoiceContext(conversationId)
+    fun attachFileToChat(uri: Uri, forceImage: Boolean) = chatController.attachUri(uri, forceImage)
+    fun removeChatAttachment(attachmentId: String) = chatController.removePendingAttachment(attachmentId)
+    fun stopChatGeneration() = chatController.stopGenerating()
+    fun exportActiveChatMarkdown(): String? = chatController.exportActiveMarkdown()
+    fun sendChatMessage(text: String) {
+        val s = settings.value
+        val activeFeatureId = chatState.value.activeConversation?.activeFeatureId
+        val activeFeature = customFeatureState.value.enabledFeatures.firstOrNull { it.id == activeFeatureId }
+        chatController.sendMessage(
+            rawText = text,
+            language = s.language,
+            personality = s.personality,
+            voiceContext = _conversation.value,
+            activeFeature = activeFeature
+        )
+    }
+
+    // --- Phase 2 Custom Feature Forge ---
+    fun setChatCustomFeature(conversationId: String, feature: NandoCustomFeature?) =
+        chatController.setConversationFeature(conversationId, feature)
+    fun openFeatureInChat(feature: NandoCustomFeature) =
+        chatController.openOrCreateFeatureConversation(feature)
+    fun activateFeatureInVoice(feature: NandoCustomFeature?) {
+        customFeatureController.setActiveVoiceFeature(feature?.id)
+        geminiVoiceBrain.setActiveFeatureInstruction(
+            feature?.let { "${it.name}: ${it.systemPrompt}" }
+        )
+    }
+    fun designCustomFeatureWithAi(idea: String) =
+        customFeatureController.designFeatureWithAi(idea, settings.value.activeBrain)
+    fun clearAiFeatureDraft() = customFeatureController.clearAiDraft()
+    fun requestSaveCustomFeature(existingId: String?, draft: CustomFeatureDraft) =
+        customFeatureController.requestSaveFeature(existingId, draft)
+    fun requestToggleCustomFeature(feature: NandoCustomFeature, enabled: Boolean) =
+        customFeatureController.requestToggleFeature(feature, enabled)
+    fun requestPinCustomFeatureToHud(feature: NandoCustomFeature) =
+        customFeatureController.requestTogglePinHud(feature)
+    fun requestDeleteCustomFeature(feature: NandoCustomFeature) =
+        customFeatureController.requestDeleteFeature(feature)
+    fun exportCustomFeaturesJson(): String = customFeatureController.exportAllJson()
+    fun importCustomFeaturesFromUri(uri: Uri) {
+        viewModelScope.launch {
+            val meta = ChatAttachmentLoader.inspectUri(getApplication(), uri, forceImage = false)
+            val jsonText = meta?.textExtract
+            if (jsonText.isNullOrBlank()) {
+                postNotice("Could not read JSON from selected file.")
+            } else {
+                customFeatureController.requestImportFeatureJson(jsonText)
+            }
+        }
+    }
+
+    // --- Phase 4: 5-Tier Memory Center ---
+    fun selectMemoryCategory(category: MemoryCategory?) = memoryController.selectCategory(category)
+    fun updateMemorySearch(query: String) = memoryController.updateSearchQuery(query)
+    fun clearSuggestedMemoryDraft() = memoryController.clearSuggestedDraft()
+    fun requestSaveNewMemory(category: MemoryCategory, title: String, summary: String) =
+        memoryController.requestSaveNewMemory(category, title, summary, settings.value.memoryPaused)
+    fun requestUpdateMemory(existing: MemoryRecord, category: MemoryCategory, title: String, summary: String) =
+        memoryController.requestUpdateMemory(existing, category, title, summary)
+    fun requestDeleteMemory(record: MemoryRecord) = memoryController.requestDeleteMemory(record)
+    fun suggestMemoryFromVoiceContext() =
+        memoryController.suggestMemoryFromVoiceTurns(settings.value.activeBrain, _conversation.value)
+    suspend fun exportMemoriesJson(): String = memoryController.exportJson()
+
+    // --- Phase 5: Coding Studio ---
+    fun selectCodingFile(fileId: String) = codingController.selectFile(fileId)
+    fun updateCodingPrompt(text: String) = codingController.updatePromptInput(text)
+    fun updateCodingFileContent(content: String) = codingController.updateActiveFileContent(content)
+    fun changeCodingLanguage(language: CodingLanguage) = codingController.changeActiveLanguage(language)
+    fun createCodingFile(language: CodingLanguage) = codingController.createNewFile(language)
+    fun closeActiveCodingFile() = codingController.closeActiveFile()
+    fun importCodingFile(uri: Uri) = codingController.importFileFromUri(uri)
+    fun writeCodingFileToUri(uri: Uri, content: String) = codingController.writeContentToUri(uri, content)
+    fun requestExportCodingFile(onLaunch: (String, String) -> Unit) = codingController.requestExportActiveFile(onLaunch)
+    fun runCodingAction(action: CodingActionType) = codingController.runAction(action, settings.value.activeBrain)
+    fun requestApplyCodingOutputToEditor() = codingController.requestApplyGeneratedCodeToEditor()
+
+    // --- Phase 6: Ethical Hacking & Security Lab ---
+    fun selectSecurityMode(mode: SecurityAuditMode) = securityController.selectMode(mode)
+    fun updateSecurityTarget(label: String) = securityController.updateTargetLabel(label)
+    fun setSecurityOwnershipConfirmed(confirmed: Boolean) = securityController.setOwnershipConfirmed(confirmed)
+    fun updateSecurityArtifact(input: String) = securityController.updateArtifactInput(input)
+    fun importSecurityArtifact(uri: Uri) = securityController.importArtifactFromUri(uri)
+    fun requestRunSecurityAudit() = securityController.requestRunDefensiveAudit(settings.value.activeBrain)
+
+    // --- Phase 7: Device Control & Comms Drafts + File Manager ---
+    fun requestWebSearch(query: String) {
+        approvalCoordinator.requestApproval(
+            ApprovalRequest(
+                title = "Search Web in Browser",
+                whatToDo = "Open default browser to search Google for \"${query.trim().ifEmpty { "Google" }}\".",
+                whyToDo = "You tapped Web Search in Device Control.",
+                requiredPermissions = "Standard Android ACTION_VIEW Intent.",
+                potentialChanges = "Opens browser outside NANDO AI.",
+                riskLevel = ActionRiskLevel.LOW,
+                onApproved = { handleLaunchOutcome(deviceLauncher.searchWeb(query)) }
+            )
+        )
+    }
+
+    fun requestDraftWhatsApp(phone: String, message: String) {
+        if (message.isBlank()) {
+            postNotice("Enter a message draft first.")
+            return
+        }
+        approvalCoordinator.requestApproval(
+            ApprovalRequest(
+                title = "Open WhatsApp Draft",
+                whatToDo = "Open WhatsApp composer pre-filled with your message draft.",
+                whyToDo = "You tapped Prepare WhatsApp Draft. You must tap Send inside WhatsApp yourself.",
+                requiredPermissions = "Standard Android Intent (never auto-sends).",
+                potentialChanges = "Switches foreground to WhatsApp with unsent draft.",
+                riskLevel = ActionRiskLevel.MEDIUM,
+                onApproved = { handleLaunchOutcome(deviceLauncher.draftWhatsAppMessage(phone, message)) }
+            )
+        )
+    }
+
+    fun requestDraftEmail(recipient: String, subject: String, body: String) {
+        if (body.isBlank() && subject.isBlank()) {
+            postNotice("Enter an email subject or body first.")
+            return
+        }
+        approvalCoordinator.requestApproval(
+            ApprovalRequest(
+                title = "Open Email Draft",
+                whatToDo = "Open your email app composer pre-filled for ${recipient.ifBlank { "selected contact" }}.",
+                whyToDo = "You tapped Prepare Email Draft. You must tap Send inside your email app.",
+                requiredPermissions = "Standard Android ACTION_SENDTO mailto Intent.",
+                potentialChanges = "Opens email app with unsent draft.",
+                riskLevel = ActionRiskLevel.MEDIUM,
+                onApproved = { handleLaunchOutcome(deviceLauncher.draftEmail(recipient, subject, body)) }
+            )
+        )
+    }
+
+    fun requestDraftSms(phone: String, body: String) {
+        if (body.isBlank()) {
+            postNotice("Enter an SMS draft message first.")
+            return
+        }
+        approvalCoordinator.requestApproval(
+            ApprovalRequest(
+                title = "Open SMS Draft",
+                whatToDo = "Open Messages composer pre-filled for ${phone.ifBlank { "recipient" }}.",
+                whyToDo = "You tapped Prepare SMS Draft (never sends automatically).",
+                requiredPermissions = "Standard Android ACTION_SENDTO smsto Intent (no SEND_SMS permission).",
+                potentialChanges = "Opens Messages app with unsent SMS draft.",
+                riskLevel = ActionRiskLevel.MEDIUM,
+                onApproved = { handleLaunchOutcome(deviceLauncher.draftSms(phone, body)) }
+            )
+        )
+    }
+
+    fun selectFileManagerDocument(docId: String) = fileManagerController.selectDocument(docId)
+    fun toggleFileZipSelection(docId: String) = fileManagerController.toggleZipSelection(docId)
+    fun importFileManagerDocument(uri: Uri) = fileManagerController.importSafDocument(uri)
+    fun requestCreateFileManagerNote(name: String, content: String) = fileManagerController.requestCreateNote(name, content)
+    fun requestDeleteFileManagerDocument(doc: WorkspaceDocument) = fileManagerController.requestDeleteDocument(doc)
+    fun requestSummarizeFileManagerDocument(doc: WorkspaceDocument) =
+        fileManagerController.requestSummarizeDocument(doc, settings.value.activeBrain)
+    fun requestExportFileManagerDocument(onLaunch: (String, String) -> Unit) =
+        fileManagerController.requestExportActiveDocument(onLaunch)
+    fun requestPackageZipArchive(onLaunch: (String, ByteArray) -> Unit) =
+        fileManagerController.requestPackageZip(onLaunch)
+    fun writeFileManagerBytes(uri: Uri, bytes: ByteArray, successMsg: String) =
+        fileManagerController.writeBytesToUri(uri, bytes, successMsg)
+
+    // --- Phase 8: Plugin & Multi-Agent Center ---
+    fun updatePluginTaskPrompt(text: String) = pluginController.updateTaskPrompt(text)
+    fun previewRoutedAgent() = pluginController.routeTaskPreview()
+    fun requestRunRoutedAgent() = pluginController.requestRunRoutedAgent(settings.value.activeBrain)
+    fun requestTogglePlugin(item: PluginUiItem, enable: Boolean) = pluginController.requestTogglePlugin(item, enable)
 
     fun selectLanguage(language: AssistantLanguage) {
         viewModelScope.launch { settingsRepository.setLanguage(language) }

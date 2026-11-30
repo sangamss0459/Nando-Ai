@@ -25,7 +25,7 @@ data class MemorySyncState(
     val isPaused: Boolean,
     val isCloudSyncEnabled: Boolean,
     val totalRecords: Int,
-    val phaseStatus: String = "Phase 4 Architecture Ready"
+    val phaseStatus: String = "Phase 6 Active (Approval-Gated Local Memory)"
 )
 
 interface MemoryRepository {

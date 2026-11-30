@@ -59,7 +59,8 @@ import java.util.Locale
 fun SettingsScreen(
     viewModel: NandoHudViewModel,
     onBack: () -> Unit,
-    onOpenBrainCenter: () -> Unit
+    onOpenBrainCenter: () -> Unit,
+    onOpenVoiceStudio: () -> Unit
 ) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val permissions by viewModel.permissions.collectAsStateWithLifecycle()
@@ -104,7 +105,7 @@ fun SettingsScreen(
                                 color = NandoColors.ElectricCyan
                             )
                             Text(
-                                text = "User-Controlled Configuration • Phase 1",
+                                text = "User-Controlled Configuration • All Phases Active",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = NandoColors.TextSecondary
                             )
@@ -257,14 +258,27 @@ fun SettingsScreen(
                 item {
                     val voiceState by viewModel.voiceState.collectAsStateWithLifecycle()
                     HudPanel(
-                        title = "Female Voice Engine",
+                        title = "Female Voice Engine (Phase 5)",
                         trailingBadge = if (voiceState.isTtsReady) "READY" else "INIT"
                     ) {
-                        Text(
-                            text = "Profile: ${voiceState.selectedVoiceLabel}",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = NandoColors.ElectricCyan
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Profile: ${voiceState.selectedVoiceLabel}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = NandoColors.ElectricCyan,
+                                modifier = Modifier.weight(1f)
+                            )
+                            OutlinedButton(
+                                onClick = onOpenVoiceStudio,
+                                border = BorderStroke(1.dp, NandoColors.ElectricCyan)
+                            ) {
+                                Text("Open Voice Studio", color = NandoColors.ElectricCyan)
+                            }
+                        }
                         Spacer(modifier = Modifier.height(8.dp))
                         SettingsSwitchRow(
                             title = "Mute Voice Output",
@@ -367,7 +381,7 @@ fun SettingsScreen(
                         Spacer(modifier = Modifier.height(8.dp))
                         SettingsSwitchRow(
                             title = "Cross-Device Sync Preference",
-                            subtitle = "Prepared for Phase 4 encrypted Android & Web sync",
+                            subtitle = "Prepared for Phase 6 encrypted Android & Web sync",
                             checked = settings.cloudSyncEnabled,
                             onCheckedChange = viewModel::setCloudSyncEnabled,
                             tag = "switch_cloud_sync"

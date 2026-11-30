@@ -49,6 +49,13 @@ enum class AssistantPersonality(val id: String, val displayName: String, val sum
     }
 }
 
+enum class VoicePreset(val id: String, val label: String, val speed: Float, val pitch: Float) {
+    NATURAL_WARM("natural", "Warm Natural", 1.06f, 1.12f),
+    CRISP_JARVIS("jarvis", "Crisp JARVIS", 1.12f, 1.08f),
+    FAST_PRO("fast", "Fast Brief", 1.26f, 1.10f),
+    GENTLE_SLOW("gentle", "Gentle Clear", 0.94f, 1.15f)
+}
+
 data class NandoSettingsState(
     val activeBrain: AiProviderId = AiProviderId.GEMINI,
     val language: AssistantLanguage = AssistantLanguage.HINGLISH,
@@ -56,11 +63,12 @@ data class NandoSettingsState(
     val animationsEnabled: Boolean = true,
     val memoryPaused: Boolean = false,
     val cloudSyncEnabled: Boolean = false,
-    val voiceSpeed: Float = 1.0f,
-    val voicePitch: Float = 1.08f,
+    val voiceSpeed: Float = 1.06f,
+    val voicePitch: Float = 1.12f,
     val voiceMuted: Boolean = false,
     val voiceInputMode: com.example.nando.voiceengine.VoiceInputMode = com.example.nando.voiceengine.VoiceInputMode.DIRECT_AUDIO,
     val handsFreeLoop: Boolean = false,
+    val preferredVoiceName: String = "",
     val strictApprovalAlwaysEnforced: Boolean = true
 )
 
@@ -78,6 +86,7 @@ class NandoSettingsRepository(private val context: Context) {
         val VOICE_MUTED = booleanPreferencesKey("voice_muted")
         val VOICE_INPUT_MODE = stringPreferencesKey("voice_input_mode")
         val HANDS_FREE_LOOP = booleanPreferencesKey("hands_free_loop")
+        val PREFERRED_VOICE_NAME = stringPreferencesKey("preferred_voice_name")
     }
 
     val settingsFlow: Flow<NandoSettingsState> = context.nandoSettingsDataStore.data.map { prefs ->
@@ -90,13 +99,14 @@ class NandoSettingsRepository(private val context: Context) {
             animationsEnabled = prefs[Keys.ANIMATIONS_ENABLED] ?: true,
             memoryPaused = prefs[Keys.MEMORY_PAUSED] ?: false,
             cloudSyncEnabled = prefs[Keys.CLOUD_SYNC_ENABLED] ?: false,
-            voiceSpeed = prefs[Keys.VOICE_SPEED] ?: 1.0f,
-            voicePitch = prefs[Keys.VOICE_PITCH] ?: 1.08f,
+            voiceSpeed = prefs[Keys.VOICE_SPEED] ?: 1.06f,
+            voicePitch = prefs[Keys.VOICE_PITCH] ?: 1.12f,
             voiceMuted = prefs[Keys.VOICE_MUTED] ?: false,
             voiceInputMode = com.example.nando.voiceengine.VoiceInputMode.fromId(
                 prefs[Keys.VOICE_INPUT_MODE] ?: com.example.nando.voiceengine.VoiceInputMode.DIRECT_AUDIO.id
             ),
             handsFreeLoop = prefs[Keys.HANDS_FREE_LOOP] ?: false,
+            preferredVoiceName = prefs[Keys.PREFERRED_VOICE_NAME] ?: "",
             strictApprovalAlwaysEnforced = true
         )
     }
@@ -143,6 +153,10 @@ class NandoSettingsRepository(private val context: Context) {
 
     suspend fun setHandsFreeLoop(enabled: Boolean) {
         context.nandoSettingsDataStore.edit { it[Keys.HANDS_FREE_LOOP] = enabled }
+    }
+
+    suspend fun setPreferredVoiceName(voiceName: String) {
+        context.nandoSettingsDataStore.edit { it[Keys.PREFERRED_VOICE_NAME] = voiceName }
     }
 
     suspend fun resetToDefaults() {
